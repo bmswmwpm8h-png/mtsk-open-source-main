@@ -29,10 +29,17 @@ final class BookDetailViewModel: ObservableObject {
     @Published private(set) var isInBookshelf = false
 
     /// Use list metadata for the header while the detail request is pending.
+    /// 占位结果缓存：避免 SwiftUI body 每次求值都重新构造并归一化 fallback。iOS 15/16 上若字段
+    /// 仍是惰性桥接 NSString，每次求值都会对长 desc 反复 makeContiguousUTF8（逐字符遍历），
+    /// 把主线程卡死。item 已在 init 归一化，这里再缓存一份占位结果，双保险。
+    private var cachedDisplayFallback: BookDetailModel?
     var displayDetail: BookDetailModel? {
-        // detail 为 nil 时用列表元数据构造占位；同样归一化，避免详情未返回时
-        // SwiftUI 渲染 category.components(separatedBy:) 等操作触发惰性字符串慢路径。
-        detail ?? (errorMessage == nil ? fallbackDetail().withNativeStrings() : nil)
+        if let detail { return detail }
+        guard errorMessage == nil else { return nil }
+        if let cachedDisplayFallback { return cachedDisplayFallback }
+        let fallback = fallbackDetail().withNativeStrings()
+        cachedDisplayFallback = fallback
+        return fallback
     }
 
     var currentSourceID: String {
@@ -99,7 +106,11 @@ final class BookDetailViewModel: ObservableObject {
         appLogger: AppLogger? = nil,
         comicProgressRepository: (any ComicReadingProgressRepositoryProtocol)? = nil
     ) {
-        self.item = item
+        // 进入详情就把列表元数据一次性归一化成原生连续 UTF-8：iOS 15/16 书源解析给的是
+        // 惰性桥接 NSString，desc 等长字段若不先转原生，displayDetail 每次 body 求值都会在
+        // makeContiguousUTF8 里逐字符遍历（诊断栈的 UTF8View._foreign + CFStringGetCharacterAtIndex），
+        // 主线程被反复转换卡死。在这里转一次，之后 displayDetail 的归一化对原生字符串是 no-op。
+        self.item = item.withNativeStrings()
         self.bookID = trimmedNonEmptyString(preferredBookID) ?? item.id
         self.currentSourceType = item.sourceType ?? "text"
         self.searchBooksUseCase = searchBooksUseCase

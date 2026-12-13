@@ -16,6 +16,14 @@ extension SearchBookItem {
         return items.map { $0.nativeStringNormalized(using: &pool) }
     }
 
+    /// 单条归一化。详情页 ViewModel 在 init 兜底调用：无论 item 来自搜索 / 发现 / 书架哪个入口，
+    /// 都先转成原生连续 UTF-8。否则 iOS 15/16 上 `displayDetail` 每次 body 求值都会在
+    /// `makeContiguousUTF8` 里逐字符遍历长 foreign 字段（desc），把主线程卡死。
+    func withNativeStrings() -> SearchBookItem {
+        var pool = NativeStringPool()
+        return nativeStringNormalized(using: &pool)
+    }
+
     private func nativeStringNormalized(using pool: inout NativeStringPool) -> SearchBookItem {
         SearchBookItem(
             sourceID: pool.shared(sourceID),
