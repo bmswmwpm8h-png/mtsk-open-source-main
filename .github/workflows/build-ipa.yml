@@ -82,6 +82,15 @@ jobs:
             -project mtsk.xcodeproj \
             -resolvePackageDependencies
 
+      # 每次构建都把 build 号（CFBundleVersion = $(CURRENT_PROJECT_VERSION)）设为
+      # 本次 CI run 号，强制递增。否则连续两次构建 build 号相同，Sideloadly 侧载覆盖
+      # 安装时 iOS 可能不真正替换二进制，导致「装了新包其实还是旧代码」的假象。
+      - name: Bump build number to CI run number
+        run: |
+          BUILD_NO="${{ github.run_number }}.${{ github.run_attempt }}"
+          echo "Setting CFBundleVersion (CURRENT_PROJECT_VERSION) = $BUILD_NO"
+          echo "BUILD_NO=$BUILD_NO" >> "$GITHUB_ENV"
+
       - name: Archive (unsigned)
         run: |
           set -o pipefail
@@ -92,6 +101,7 @@ jobs:
             -archivePath "$PWD/build/mtsk.xcarchive"
             -sdk iphoneos
             SWIFT_VERSION=5.0
+            CURRENT_PROJECT_VERSION="$BUILD_NO"
             CODE_SIGNING_ALLOWED=NO
             CODE_SIGNING_REQUIRED=NO
             CODE_SIGN_IDENTITY=""

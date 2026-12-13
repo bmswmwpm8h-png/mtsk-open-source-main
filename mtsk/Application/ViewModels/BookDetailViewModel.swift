@@ -30,7 +30,9 @@ final class BookDetailViewModel: ObservableObject {
 
     /// Use list metadata for the header while the detail request is pending.
     var displayDetail: BookDetailModel? {
-        detail ?? (errorMessage == nil ? fallbackDetail() : nil)
+        // detail 为 nil 时用列表元数据构造占位；同样归一化，避免详情未返回时
+        // SwiftUI 渲染 category.components(separatedBy:) 等操作触发惰性字符串慢路径。
+        detail ?? (errorMessage == nil ? fallbackDetail().withNativeStrings() : nil)
     }
 
     var currentSourceID: String {
