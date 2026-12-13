@@ -27,46 +27,50 @@ jobs:
       - name: Checkout
         uses: actions/checkout@v4
 
-      # 选一个可用的 Xcode 16，做首次启动初始化，并确保 iOS 真机平台可用。
-      # CI 上的 Xcode 常缺 iphoneos SDK，archive 会报 "iOS 18.0 is not installed"；
-      # 而 xcodebuild -downloadPlatform 在无 GUI 的 CI 上可能因 CoreSimulator 未启动
-      # 报 "Unable to connect to simulator"，所以先 runFirstLaunch + simctl 触发服务。
-      - name: Select Xcode 16 and ensure iOS platform
+      # 选 /Applications 下版本最高的 Xcode。mtsk 源码用到了仅 iOS 26+ SDK 才有的符号
+      # （SwiftUI .scrollEdgeEffectHidden、StoreKit Transaction.all(for:) 等），旧 Xcode
+      # （如 16.0 / iOS 18.0 SDK）会因符号缺失编译失败。用 xcodebuild -version 读真实版本，
+      # 不靠文件名猜。编译用 -sdk iphoneos（设备 SDK 随 Xcode 自带），无需下载模拟器平台。
+      - name: Select newest Xcode and show installed SDKs
         run: |
           set -e
-          XCODE_APP=""
-          for cand in \
-            /Applications/Xcode_16.app \
-            /Applications/Xcode_16.1.app \
-            /Applications/Xcode_16.2.app \
-            /Applications/Xcode_16.3.app \
-            /Applications/Xcode_16.4.app \
-            /Applications/Xcode.app ; do
-            if [ -d "$cand" ]; then XCODE_APP="$cand"; break; fi
+          # 纯 bash 逐段数值比较版本号（不用 sort -V，macOS 自带 BSD sort 不支持）。
+          ver_gt() {
+            local a b i x y
+            IFS='.' read -ra a <<< "$1"
+            IFS='.' read -ra b <<< "$2"
+            for ((i=0; i<${#a[@]} || i<${#b[@]}; i++)); do
+              x=${a[i]:-0}; y=${b[i]:-0}
+              (( x > y )) && return 0
+              (( x < y )) && return 1
+            done
+            return 1
+          }
+          echo "=== available Xcode apps ==="
+          BEST_APP=""
+          BEST_VER=""
+          for app in /Applications/Xcode*.app; do
+            [ -d "$app" ] || continue
+            v=$(DEVELOPER_DIR="$app/Contents/Developer" xcodebuild -version 2>/dev/null \
+                | awk '/^Xcode/{print $2; exit}')
+            [ -n "$v" ] || continue
+            echo "  candidate: $app  ->  Xcode $v"
+            if [ -z "$BEST_VER" ] || ver_gt "$v" "$BEST_VER"; then
+              BEST_APP="$app"; BEST_VER="$v"
+            fi
           done
-          if [ -z "$XCODE_APP" ]; then
+          if [ -z "$BEST_APP" ]; then
             echo "::error::no Xcode found in /Applications"
             ls -d /Applications/Xcode*.app 2>/dev/null || true
             exit 1
           fi
-          echo "Using Xcode: $XCODE_APP"
-          sudo xcode-select -s "$XCODE_APP/Contents/Developer"
+          echo "Using Xcode: $BEST_APP ($BEST_VER)"
+          sudo xcode-select -s "$BEST_APP/Contents/Developer"
           xcodebuild -version
           sudo xcodebuild -license accept || true
           xcodebuild -runFirstLaunch || true
-          # 触发 CoreSimulator 服务，避免 downloadPlatform 报 "Unable to connect to simulator"
           xcrun simctl list >/dev/null 2>&1 || true
-
           echo "=== installed SDKs ==="
-          xcodebuild -showsdks || true
-
-          # 注意：showsdks 列出 iphoneos ≠ destination 解析器认为平台已安装。
-          # Xcode 16 上 archive 的 -destination generic/platform=iOS 仍会报
-          # "iOS 18.0 is not installed"。所以这里尽力下载平台（失败不阻断），
-          # 真正的编译改用 -sdk iphoneos 绕开 destination 解析。
-          echo "Best-effort download iOS platform (non-fatal)..."
-          xcodebuild -downloadPlatform iOS || echo "platform download failed -> rely on -sdk iphoneos"
-          echo "=== SDKs ==="
           xcodebuild -showsdks || true
 
       - name: Install xcbeautify (log beautifier, optional)
@@ -87,6 +91,7 @@ jobs:
             -configuration SelfSigned
             -archivePath "$PWD/build/mtsk.xcarchive"
             -sdk iphoneos
+            SWIFT_VERSION=5.0
             CODE_SIGNING_ALLOWED=NO
             CODE_SIGNING_REQUIRED=NO
             CODE_SIGN_IDENTITY=""
