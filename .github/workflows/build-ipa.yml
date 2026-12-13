@@ -1,0 +1,93 @@
+name: Build IPA (SelfSigned · unsigned for sideload)
+
+# 产出未签名的 IPA，供 Sideloadly / AltStore 用你自己的 Apple ID 签名后装到真机。
+# iOS 15/16 真机才能复现并验证「搜索卡死」修复；模拟器无法复现该问题。
+#
+# 触发方式：
+#   1. push 到 main / master（仅 mtsk、Config、mtsk.xcodeproj 变更时）
+#   2. 仓库 Actions 页面手动 Run workflow
+
+on:
+  push:
+    branches: [main, master]
+    paths:
+      - 'mtsk/**'
+      - 'Config/**'
+      - 'mtsk.xcodeproj/**'
+      - '.github/workflows/build-ipa.yml'
+  workflow_dispatch:
+
+jobs:
+  build-ipa:
+    name: Build unsigned IPA
+    runs-on: macos-15
+    timeout-minutes: 90
+
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Select Xcode 16
+        run: |
+          XCODE_APP="/Applications/Xcode_16.app"
+          if [ -d "$XCODE_APP" ]; then
+            sudo xcode-select -s "$XCODE_APP/Contents/Developer"
+          fi
+          xcodebuild -version
+
+      - name: Install xcbeautify (log beautifier, optional)
+        run: brew install xcbeautify 2>/dev/null || echo "xcbeautify not available; raw build log will be shown"
+
+      - name: Resolve Swift package dependencies
+        run: |
+          xcodebuild \
+            -project mtsk.xcodeproj \
+            -resolvePackageDependencies
+
+      - name: Archive (unsigned)
+        run: |
+          set -o pipefail
+          BUILD_CMD=(xcodebuild archive
+            -project mtsk.xcodeproj
+            -scheme mtsk-SelfSigned
+            -configuration SelfSigned
+            -archivePath "$PWD/build/mtsk.xcarchive"
+            -destination 'generic/platform=iOS'
+            CODE_SIGNING_ALLOWED=NO
+            CODE_SIGNING_REQUIRED=NO
+            CODE_SIGN_IDENTITY=""
+            DEVELOPMENT_TEAM=""
+          )
+          if command -v xcbeautify >/dev/null 2>&1; then
+            "${BUILD_CMD[@]}" | xcbeautify
+          else
+            "${BUILD_CMD[@]}"
+          fi
+
+      - name: Package into IPA
+        run: |
+          APP_PATH="build/mtsk.xcarchive/Products/Applications/mtsk.app"
+          if [ ! -d "$APP_PATH" ]; then
+            echo "::error::mtsk.app not found in archive"
+            find build/mtsk.xcarchive/Products -maxdepth 3 -name '*.app' 2>/dev/null || true
+            exit 1
+          fi
+          mkdir -p build/Payload
+          cp -R "$APP_PATH" build/Payload/
+          cd build
+          zip -qr mtsk-unsigned.ipa Payload
+          ls -lh mtsk-unsigned.ipa
+
+      - name: Print app info
+        run: |
+          PLIST="build/Payload/mtsk.app/Info.plist"
+          echo "Version: $(/usr/libexec/PlistBuddy -c 'Print :CFBundleShortVersionString' "$PLIST")"
+          echo "Build:   $(/usr/libexec/PlistBuddy -c 'Print :CFBundleVersion' "$PLIST")"
+          echo "Bundle:  $(/usr/libexec/PlistBuddy -c 'Print :CFBundleIdentifier' "$PLIST")"
+
+      - name: Upload IPA artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: mtsk-unsigned-ipa
+          path: build/mtsk-unsigned.ipa
+          retention-days: 30
