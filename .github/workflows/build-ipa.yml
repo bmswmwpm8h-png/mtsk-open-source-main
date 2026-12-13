@@ -21,7 +21,7 @@ jobs:
   build-ipa:
     name: Build unsigned IPA
     runs-on: macos-15
-    timeout-minutes: 90
+    timeout-minutes: 120
 
     steps:
       - name: Checkout
@@ -34,6 +34,11 @@ jobs:
             sudo xcode-select -s "$XCODE_APP/Contents/Developer"
           fi
           xcodebuild -version
+
+      # CI 上的 Xcode 默认不带 iOS 真机平台，archive 时会报
+      # "iOS 18.0 is not installed" 而找不到 generic/platform=iOS 目标。
+      - name: Download iOS device platform
+        run: xcodebuild -downloadPlatform iOS
 
       - name: Install xcbeautify (log beautifier, optional)
         run: brew install xcbeautify 2>/dev/null || echo "xcbeautify not available; raw build log will be shown"
