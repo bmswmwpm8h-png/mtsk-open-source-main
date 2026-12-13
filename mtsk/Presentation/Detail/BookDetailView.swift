@@ -525,30 +525,45 @@ struct BookDetailView: View {
     /// 铺开封面后面的封面色雾：模糊后的封面，上浓下淡，封面溶解下来正好接上。
     private func yelanAmbient(detail: BookDetailModel) -> some View {
         GeometryReader { proxy in
-            DecodedCoverImageView(
-                sourceID: detail.sourceID,
-                coverURL: detail.cover,
-                localPath: viewModel.customCoverLocalPath,
-                width: proxy.size.width,
-                height: 520,
-                cornerRadius: 0,
-                showsSpine: false
-            ) {
-                YelanDefaultCoverView(
-                    seed: detail.sourceID + detail.title,
-                    width: proxy.size.width,
-                    height: 520
-                )
+            Group {
+                if #available(iOS 17.0, *) {
+                    DecodedCoverImageView(
+                        sourceID: detail.sourceID,
+                        coverURL: detail.cover,
+                        localPath: viewModel.customCoverLocalPath,
+                        width: proxy.size.width,
+                        height: 520,
+                        cornerRadius: 0,
+                        showsSpine: false
+                    ) {
+                        YelanDefaultCoverView(
+                            seed: detail.sourceID + detail.title,
+                            width: proxy.size.width,
+                            height: 520
+                        )
+                    }
+                    .frame(width: proxy.size.width, height: 520, alignment: .top)
+                    .blur(radius: 64)
+                    .saturation(1.7)
+                    .brightness(-0.38)
+                    .opacity(0.72)
+                    .mask(
+                        LinearGradient(colors: [.black, .black.opacity(0.62), .clear],
+                                       startPoint: .top, endPoint: .bottom)
+                    )
+                } else {
+                    // iOS 16 及以下：把大半径 .blur 套在 GeometryReader 内、尺寸依赖 proxy.size 的
+                    // 视图上，会触发 SwiftUI AttributeGraph 布局反馈循环——blur 改变视图的理想尺寸，
+                    // GeometryReader 重新取值，无限互相驱动，主线程被反复求值卡死，最终被 watchdog 以
+                    // 0x8BADF00D 杀掉。run #9 诊断栈已无字符串/CFString 帧（只剩 AttributeGraph +
+                    // ___chkstk_darwin），且两本不同书都卡、iOS 17+ 不卡，均指向这里。iOS 17 修复了
+                    // 此类布局循环，故仅在旧系统退化为不模糊的暗色渐变，保住层次、优先保证不卡。
+                    LinearGradient(
+                        colors: [Color.black.opacity(0.30), Color.black.opacity(0.12), .clear],
+                        startPoint: .top, endPoint: .bottom
+                    )
+                }
             }
-            .frame(width: proxy.size.width, height: 520, alignment: .top)
-            .blur(radius: 64)
-            .saturation(1.7)
-            .brightness(-0.38)
-            .opacity(0.72)
-            .mask(
-                LinearGradient(colors: [.black, .black.opacity(0.62), .clear],
-                               startPoint: .top, endPoint: .bottom)
-            )
         }
         .frame(height: 520)
         .clipped()
