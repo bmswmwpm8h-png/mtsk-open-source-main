@@ -27,18 +27,47 @@ jobs:
       - name: Checkout
         uses: actions/checkout@v4
 
-      - name: Select Xcode 16
+      # 选一个可用的 Xcode 16，做首次启动初始化，并确保 iOS 真机平台可用。
+      # CI 上的 Xcode 常缺 iphoneos SDK，archive 会报 "iOS 18.0 is not installed"；
+      # 而 xcodebuild -downloadPlatform 在无 GUI 的 CI 上可能因 CoreSimulator 未启动
+      # 报 "Unable to connect to simulator"，所以先 runFirstLaunch + simctl 触发服务。
+      - name: Select Xcode 16 and ensure iOS platform
         run: |
-          XCODE_APP="/Applications/Xcode_16.app"
-          if [ -d "$XCODE_APP" ]; then
-            sudo xcode-select -s "$XCODE_APP/Contents/Developer"
+          set -e
+          XCODE_APP=""
+          for cand in \
+            /Applications/Xcode_16.app \
+            /Applications/Xcode_16.1.app \
+            /Applications/Xcode_16.2.app \
+            /Applications/Xcode_16.3.app \
+            /Applications/Xcode_16.4.app \
+            /Applications/Xcode.app ; do
+            if [ -d "$cand" ]; then XCODE_APP="$cand"; break; fi
+          done
+          if [ -z "$XCODE_APP" ]; then
+            echo "::error::no Xcode found in /Applications"
+            ls -d /Applications/Xcode*.app 2>/dev/null || true
+            exit 1
           fi
+          echo "Using Xcode: $XCODE_APP"
+          sudo xcode-select -s "$XCODE_APP/Contents/Developer"
           xcodebuild -version
+          sudo xcodebuild -license accept || true
+          xcodebuild -runFirstLaunch || true
+          # 触发 CoreSimulator 服务，避免 downloadPlatform 报 "Unable to connect to simulator"
+          xcrun simctl list >/dev/null 2>&1 || true
 
-      # CI 上的 Xcode 默认不带 iOS 真机平台，archive 时会报
-      # "iOS 18.0 is not installed" 而找不到 generic/platform=iOS 目标。
-      - name: Download iOS device platform
-        run: xcodebuild -downloadPlatform iOS
+          echo "=== installed SDKs ==="
+          xcodebuild -showsdks || true
+
+          if xcodebuild -showsdks 2>/dev/null | grep -q "iphoneos"; then
+            echo "iphoneos SDK already present -> skip platform download"
+          else
+            echo "iphoneos SDK missing -> downloading iOS platform..."
+            xcodebuild -downloadPlatform iOS || xcodebuild -downloadPlatform iOS
+            echo "=== SDKs after download ==="
+            xcodebuild -showsdks || true
+          fi
 
       - name: Install xcbeautify (log beautifier, optional)
         run: brew install xcbeautify 2>/dev/null || echo "xcbeautify not available; raw build log will be shown"
