@@ -60,14 +60,14 @@ jobs:
           echo "=== installed SDKs ==="
           xcodebuild -showsdks || true
 
-          if xcodebuild -showsdks 2>/dev/null | grep -q "iphoneos"; then
-            echo "iphoneos SDK already present -> skip platform download"
-          else
-            echo "iphoneos SDK missing -> downloading iOS platform..."
-            xcodebuild -downloadPlatform iOS || xcodebuild -downloadPlatform iOS
-            echo "=== SDKs after download ==="
-            xcodebuild -showsdks || true
-          fi
+          # 注意：showsdks 列出 iphoneos ≠ destination 解析器认为平台已安装。
+          # Xcode 16 上 archive 的 -destination generic/platform=iOS 仍会报
+          # "iOS 18.0 is not installed"。所以这里尽力下载平台（失败不阻断），
+          # 真正的编译改用 -sdk iphoneos 绕开 destination 解析。
+          echo "Best-effort download iOS platform (non-fatal)..."
+          xcodebuild -downloadPlatform iOS || echo "platform download failed -> rely on -sdk iphoneos"
+          echo "=== SDKs ==="
+          xcodebuild -showsdks || true
 
       - name: Install xcbeautify (log beautifier, optional)
         run: brew install xcbeautify 2>/dev/null || echo "xcbeautify not available; raw build log will be shown"
@@ -86,7 +86,7 @@ jobs:
             -scheme mtsk-SelfSigned
             -configuration SelfSigned
             -archivePath "$PWD/build/mtsk.xcarchive"
-            -destination 'generic/platform=iOS'
+            -sdk iphoneos
             CODE_SIGNING_ALLOWED=NO
             CODE_SIGNING_REQUIRED=NO
             CODE_SIGN_IDENTITY=""
