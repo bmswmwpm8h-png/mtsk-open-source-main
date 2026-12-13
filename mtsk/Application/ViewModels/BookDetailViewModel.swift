@@ -10,7 +10,18 @@ import Foundation
 
 @MainActor
 final class BookDetailViewModel: ObservableObject {
-    @Published private(set) var detail: BookDetailModel?
+    @Published private(set) var detail: BookDetailModel? {
+        didSet {
+            // 详情字符串由书源解析（iOS 15/16 的 JSONDecoder 给的是惰性桥接 NSString），
+            // 渲染前统一转原生连续 UTF-8，否则 SwiftUI 处理长简介/目录时主线程会卡死。
+            guard !isNormalizingDetail, let value = detail else { return }
+            isNormalizingDetail = true
+            detail = value.withNativeStrings()
+            isNormalizingDetail = false
+        }
+    }
+
+    private var isNormalizingDetail = false
     @Published private(set) var report: SourceRunReport?
     @Published private(set) var isLoading = false
     @Published private(set) var errorMessage: String?
