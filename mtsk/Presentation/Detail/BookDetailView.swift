@@ -806,8 +806,11 @@ struct BookDetailView: View {
     /// 类别（逗号、斜杠等分隔符拆开后用「 · 」连接），没有则为 nil。
     private func inkCategoryText(detail: BookDetailModel) -> String? {
         guard let category = detail.category else { return nil }
-        let parts = category.components(separatedBy: CharacterSet(charactersIn: ",，|/、 "))
-            .map { $0.trimmingCharacters(in: .whitespacesAndNewlines) }
+        // 同 collapsedToSingleLine：components(separatedBy:)/trimmingCharacters 在 iOS 15/16 经
+        // NSString 桥接会产出 foreign 子串，joined 时逐字符卡主线程；改用原生 split（空白 + 分类分隔符）。
+        let separators: Set<Character> = [",", "，", "|", "/", "、"]
+        let parts = category.split(whereSeparator: { $0.isWhitespace || separators.contains($0) })
+            .map(String.init)
             .filter { !$0.isEmpty }
         var seen = Set<String>()
         let unique = parts.filter { seen.insert($0).inserted }
@@ -992,9 +995,10 @@ struct BookDetailView: View {
     private func inkTags(detail: BookDetailModel) -> [String] {
         var tags: [String] = []
         if let category = detail.category {
-            let separators = CharacterSet(charactersIn: ",，|/、 ")
-            tags += category.components(separatedBy: separators)
-                .map { $0.trimmingCharacters(in: .whitespacesAndNewlines) }
+            // 原生 split 替代 components(separatedBy:)，避免 iOS 15/16 产生 foreign 子串导致 joined 卡死。
+            let separators: Set<Character> = [",", "，", "|", "/", "、"]
+            tags += category.split(whereSeparator: { $0.isWhitespace || separators.contains($0) })
+                .map(String.init)
                 .filter { !$0.isEmpty }
         }
         if let status = detail.status?.trimmingCharacters(in: .whitespacesAndNewlines), !status.isEmpty {

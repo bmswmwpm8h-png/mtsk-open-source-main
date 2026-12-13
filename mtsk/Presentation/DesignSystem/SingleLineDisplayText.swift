@@ -8,8 +8,11 @@ extension String {
     /// 单行标签渲染这种值时，要么折成好几行把整行挤乱，要么在第一个换行处被省略号截断，
     /// 后半截（常常是日期）就永远看不到了。折叠后两种情况都不会发生，而原始值不动。
     var collapsedToSingleLine: String {
-        components(separatedBy: .whitespacesAndNewlines)
-            .filter { !$0.isEmpty }
+        // iOS 15/16 上 components(separatedBy:) 经 NSString 桥接，返回的子串是惰性 foreign 字符串，
+        // 之后 joined / SwiftUI 渲染会逐字符走 CFStringGetCharacterAtIndex 把主线程卡死。
+        // 原生 split 的 Substring 共享原生存储，拼接按字节走，不触发桥接慢路径。
+        // split 默认省略空段，等价于原来的 filter { !$0.isEmpty }；isWhitespace 已涵盖换行。
+        split(whereSeparator: { $0.isWhitespace })
             .joined(separator: " ")
     }
 
