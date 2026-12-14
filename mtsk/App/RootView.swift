@@ -2826,7 +2826,10 @@ extension View {
 
     @ViewBuilder
     func hidesTabBarOnPush() -> some View {
-        if #available(iOS 16.0, *) {
+        // iOS 16 上 .toolbar(.hidden, for: .tabBar) 会触发无限布局循环：
+        // 主线程被 SwiftUI 反复求值占满（每秒数十次），最终被 watchdog 杀掉。
+        // 所以 iOS 16 也走 UIKit 桥接，只有 iOS 17+ 才用 toolbar。
+        if #available(iOS 17.0, *) {
             toolbar(.hidden, for: .tabBar)
         } else {
 #if canImport(UIKit)

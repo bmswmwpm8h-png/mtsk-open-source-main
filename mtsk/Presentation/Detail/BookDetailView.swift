@@ -180,13 +180,9 @@ struct BookDetailView: View {
         } else {
         let _ = DetailBodyTrace.stage("classic.begin")
         VStack(spacing: 0) {
-            if variant != 1, variant != 4 {
-                topBar
-                let _ = DetailBodyTrace.stage("classic.topBar")
-            }
-            if variant != 4 {
-                separator
-            }
+            topBar
+            let _ = DetailBodyTrace.stage("classic.topBar")
+            separator
 
             if viewModel.isLoading, viewModel.detail != nil {
                 HStack(spacing: AppSpacing.small) {
@@ -202,11 +198,6 @@ struct BookDetailView: View {
             }
 
             ScrollView {
-                if variant == 4 {
-                    Text("detail diag variant 4")
-                        .appFont(size: 15)
-                        .padding(24)
-                } else if variant != 2 {
                 if let detail = viewModel.displayDetail {
                     let _ = DetailBodyTrace.stage("classic.displayDetail")
                     VStack(alignment: .leading, spacing: 0) {
@@ -243,14 +234,13 @@ struct BookDetailView: View {
                 } else if let errorMessage = viewModel.errorMessage {
                     detailErrorStateView(message: errorMessage)
                 }
-                }
             }
         }
         }
         }
         .background(InkPaper.pageCanvas)
         .bookDetailBottomActionBar {
-            if !autoPresentSourceSwitch, !appearance.usesInkLayout, variant != 3, variant != 4 {
+            if !autoPresentSourceSwitch, !appearance.usesInkLayout {
                 bottomActionBar
             }
         }
@@ -264,11 +254,12 @@ struct BookDetailView: View {
         }
         // 不再 navigationBarBackButtonHidden：iOS 26 起没有返回键的页面收不到系统左滑返回。
         // 栏本身已由 hidesNavigationBarCompat 隐藏（iOS 26 起是全透明、不接触摸），返回键不会露出来。
-        .hidesNavigationBarCompat(
+        .hidesNavBarProbe(
+            variant != 2,
             !autoPresentSourceSwitch || AppSkinLayout.active.sourceSwitchPage.isInk,
             onBodySwipeBack: autoPresentSourceSwitch ? nil : { dismiss() }
         )
-        .hidesTabBarOnPush()
+        .hidesTabBarProbe(variant != 1)
         .onReceive(viewModel.objectWillChange) { _ in DetailBodyTrace.noteViewModelPublish() }
         .onReceive(container.objectWillChange) { _ in DetailBodyTrace.noteContainerPublish() }
         .alert("功能提示", isPresented: $showActionTips) {
@@ -1836,14 +1827,34 @@ private enum DetailBodyTrace {
     }
 }
 
-/// 临时二分开关：每次启动自动切到下一个「渲染变体」，用于定位无限更新循环的来源。
-/// 0 全量 / 1 无 topBar / 2 无 ScrollView 内容 / 3 无底部操作栏 / 4 极简。
+/// 临时二分开关：每次进入详情页自动切到下一个「chrome 变体」，用于定位无限更新循环的来源。
+/// 0 全量（tab bar 已改 UIKit 桥接）/ 1 不隐藏 tab bar / 2 不隐藏导航栏。
 @MainActor
 private enum DetailRenderVariant {
     private static let storageKey = "diag.detailRenderVariant.launchCount"
     static let index: Int = {
         let next = UserDefaults.standard.integer(forKey: storageKey)
         UserDefaults.standard.set(next + 1, forKey: storageKey)
-        return next % 5
+        return next % 3
     }()
+}
+
+private extension View {
+    @ViewBuilder
+    func hidesNavBarProbe(_ enabled: Bool, _ hidden: Bool, onBodySwipeBack: (() -> Void)?) -> some View {
+        if enabled {
+            hidesNavigationBarCompat(hidden, onBodySwipeBack: onBodySwipeBack)
+        } else {
+            self
+        }
+    }
+
+    @ViewBuilder
+    func hidesTabBarProbe(_ enabled: Bool) -> some View {
+        if enabled {
+            hidesTabBarOnPush()
+        } else {
+            self
+        }
+    }
 }
