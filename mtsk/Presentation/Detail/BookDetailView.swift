@@ -170,6 +170,8 @@ struct BookDetailView: View {
             "coverHidden",
             "\(BookCoverAnchorRegistry.shared.isCoverHidden(detailCoverAnchorID))"
         )
+        let variant = DetailRenderVariant.index
+        let _ = DetailBodyTrace.once("variant.\(variant)", "\(variant)")
         return Group {
         if autoPresentSourceSwitch {
             sourceSwitchPage
@@ -178,9 +180,13 @@ struct BookDetailView: View {
         } else {
         let _ = DetailBodyTrace.stage("classic.begin")
         VStack(spacing: 0) {
-            topBar
-            let _ = DetailBodyTrace.stage("classic.topBar")
-            separator
+            if variant != 1, variant != 4 {
+                topBar
+                let _ = DetailBodyTrace.stage("classic.topBar")
+            }
+            if variant != 4 {
+                separator
+            }
 
             if viewModel.isLoading, viewModel.detail != nil {
                 HStack(spacing: AppSpacing.small) {
@@ -196,6 +202,11 @@ struct BookDetailView: View {
             }
 
             ScrollView {
+                if variant == 4 {
+                    Text("detail diag variant 4")
+                        .appFont(size: 15)
+                        .padding(24)
+                } else if variant != 2 {
                 if let detail = viewModel.displayDetail {
                     let _ = DetailBodyTrace.stage("classic.displayDetail")
                     VStack(alignment: .leading, spacing: 0) {
@@ -232,13 +243,14 @@ struct BookDetailView: View {
                 } else if let errorMessage = viewModel.errorMessage {
                     detailErrorStateView(message: errorMessage)
                 }
+                }
             }
         }
         }
         }
         .background(InkPaper.pageCanvas)
         .bookDetailBottomActionBar {
-            if !autoPresentSourceSwitch && !appearance.usesInkLayout {
+            if !autoPresentSourceSwitch, !appearance.usesInkLayout, variant != 3, variant != 4 {
                 bottomActionBar
             }
         }
@@ -1822,4 +1834,16 @@ private enum DetailBodyTrace {
         guard onceKeys.insert(key).inserted else { return }
         logger?.log("detail.once \(key)=\(value)", category: "page")
     }
+}
+
+/// 临时二分开关：每次启动自动切到下一个「渲染变体」，用于定位无限更新循环的来源。
+/// 0 全量 / 1 无 topBar / 2 无 ScrollView 内容 / 3 无底部操作栏 / 4 极简。
+@MainActor
+private enum DetailRenderVariant {
+    private static let storageKey = "diag.detailRenderVariant.launchCount"
+    static let index: Int = {
+        let next = UserDefaults.standard.integer(forKey: storageKey)
+        UserDefaults.standard.set(next + 1, forKey: storageKey)
+        return next % 5
+    }()
 }
