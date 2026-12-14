@@ -82,80 +82,167 @@ struct BookDetailView: View {
         self.onSourceSwitchCompleted = onSourceSwitchCompleted
     }
 
+    // MARK: - 诊断（run #17，临时，定位完删除）
+
+    private struct DiagMask {
+        var bare = false
+        var bottomBar = true
+        var navBar = true
+        var tabBar = true
+        var navDest = true
+        var task = true
+        var onReceive = true
+        var sheets = true
+        var alert = true
+        var background = true
+    }
+
+    private var diagMask: DiagMask {
+        let v = DetailRenderVariant.index
+        var m = DiagMask()
+        switch v {
+        case 0: m.bare = true
+        case 1: m.bottomBar = false
+        case 2: m.navBar = false; m.tabBar = false
+        case 3: m.navDest = false
+        case 4: m.task = false
+        case 5: m.onReceive = false
+        case 6: m.sheets = false
+        case 7: m.alert = false
+        case 8: m.background = false
+        case 9:
+            m.bottomBar = false; m.navBar = false; m.tabBar = false
+            m.navDest = false; m.task = false; m.onReceive = false
+            m.sheets = false; m.alert = false
+        default: break
+        }
+        return m
+    }
+
+    private func diagMaskDesc(_ m: DiagMask) -> String {
+        var p = [String]()
+        if m.bare { p.append("bare") }
+        if !m.bottomBar { p.append("-bottomBar") }
+        if !m.navBar { p.append("-navBar") }
+        if !m.tabBar { p.append("-tabBar") }
+        if !m.navDest { p.append("-navDest") }
+        if !m.task { p.append("-task") }
+        if !m.onReceive { p.append("-onRecv") }
+        if !m.sheets { p.append("-sheets") }
+        if !m.alert { p.append("-alert") }
+        if !m.background { p.append("-bg") }
+        return p.isEmpty ? "full" : p.joined(separator: " ")
+    }
+
+    /// body 每次求值的状态签名；跟上一份不同就打 detail.Δ，揪出持续变化的 @State / 可观察值。
+    private var diagStateSignature: String {
+        "load=\(viewModel.isLoading) det=\(viewModel.detail != nil) "
+        + "err=\(viewModel.errorMessage ?? "-") ar=\(activeReader?.id ?? "-") "
+        + "bsn=\(bookshelfNotice ?? "-") ssp=\(sourceSwitchPresentation?.id ?? "-") "
+        + "rss=\(readerSourceSwitchPresentation?.id ?? "-") intro=\(isIntroExpanded) "
+        + "rev=\(reviewContext != nil) leg=\(legadoContentSource != nil) fan=\(effectiveFanjianMode) "
+        + "cs=\(colorScheme) rm=\(reduceMotion) tips=\(showActionTips)"
+    }
+
+    @ViewBuilder
     var body: some View {
-        bodyContent
-            .overlay(alignment: .top) {
-                if let bookshelfNotice {
-                    AppToastBanner(message: bookshelfNotice)
-                        .padding(.top, AppSpacing.compact)
-                        .allowsHitTesting(false)
-                }
-            }
-            .task(id: bookshelfNotice) {
-                guard bookshelfNotice != nil else { return }
-                try? await Task.sleep(nanoseconds: 2_000_000_000)
-                if !Task.isCancelled { bookshelfNotice = nil }
-            }
-            .task(id: viewModel.item.sourceID) {
-                guard !autoPresentSourceSwitch else { return }
-                legadoContentSource = nil
-                reviewContext = nil
-                guard let stored = try? await container.sourceRepository.fetchSource(alias: viewModel.item.sourceID) else { return }
-                let context = await XBSCommunityContext.load(stored: stored, container: container)
-                guard !Task.isCancelled else { return }
-                legadoContentSource = stored.normalized.legadoSource
-                reviewContext = context?.source.supportsBookReviews == true ? context : nil
-            }
-            .sheet(isPresented: $isMediaCatalogPresented, onDismiss: {
-                // 等目录收起再推阅读页：iOS 15/16 在 sheet 收起途中 push 会被吞掉。
-                guard let chapter = pendingCatalogChapter else { return }
-                pendingCatalogChapter = nil
-                startReading(at: chapter)
-            }) {
-                MediaCatalogSheet(
-                    title: viewModel.detail?.displayTitle ?? viewModel.item.bookName,
-                    fanjianMode: effectiveFanjianMode,
-                    currentChapterURL: viewModel.currentProgress?.chapterURL,
-                    currentChapterTitle: viewModel.currentProgress?.chapterTitle,
-                    load: { await viewModel.loadMediaCatalog() },
-                    onSelect: { chapter in
-                        pendingCatalogChapter = chapter
-                        isMediaCatalogPresented = false
-                    }
-                )
-            }
-            .sheet(isPresented: $isReviewSheetPresented) {
-                if let reviewContext {
-                    XBSBookReviewSheet(
-                        context: reviewContext,
-                        detailURL: viewModel.detail?.url ?? viewModel.item.detailUrl,
-                        book: [
-                            "bookName": viewModel.detail?.bookName ?? viewModel.item.bookName,
-                            "author": viewModel.detail?.author ?? viewModel.item.author ?? "",
-                            "coverUrl": viewModel.detail?.cover ?? viewModel.item.cover ?? "",
-                            "intro": viewModel.detail?.desc ?? viewModel.item.desc ?? ""
-                        ],
-                        title: viewModel.detail?.displayTitle ?? viewModel.item.bookName
-                    )
-                }
-            }
-            #if canImport(UIKit)
-            .sheet(isPresented: $showsCoverPicker) {
-                if let detail = viewModel.detail, viewModel.isInBookshelf {
-                    SourceCoverPickerSheet(
-                        initialTitle: detail.displayTitle,
-                        author: detail.author,
-                        currentSourceID: detail.sourceID,
-                        currentCoverURL: detail.cover,
-                        preferredSourceType: viewModel.currentSourceType,
-                        useCase: container.searchBookCoversUseCase
-                    ) { data in
-                        try await viewModel.updateCustomCover(data)
-                        bookshelfNotice = String(localized: "已更新书籍封面")
+        let variant = DetailRenderVariant.index
+        let m = diagMask
+        if m.bare {
+            let _ = DetailBodyTrace.bind(container.logger)
+            let _ = DetailBodyTrace.enter()
+            let _ = DetailBodyTrace.once("variant.\(variant)", diagMaskDesc(m))
+            Text("detail diag bare v0")
+                .padding(40)
+        } else {
+            bodyContent
+                .diagIf(m.sheets) { v in
+                    v.overlay(alignment: .top) {
+                        if let bookshelfNotice {
+                            AppToastBanner(message: bookshelfNotice)
+                                .padding(.top, AppSpacing.compact)
+                                .allowsHitTesting(false)
+                        }
                     }
                 }
-            }
-            #endif
+                .diagIf(m.task) { v in
+                    v.task(id: bookshelfNotice) {
+                        guard bookshelfNotice != nil else { return }
+                        try? await Task.sleep(nanoseconds: 2_000_000_000)
+                        if !Task.isCancelled { bookshelfNotice = nil }
+                    }
+                }
+                .diagIf(m.task) { v in
+                    v.task(id: viewModel.item.sourceID) {
+                        guard !autoPresentSourceSwitch else { return }
+                        legadoContentSource = nil
+                        reviewContext = nil
+                        guard let stored = try? await container.sourceRepository.fetchSource(alias: viewModel.item.sourceID) else { return }
+                        let context = await XBSCommunityContext.load(stored: stored, container: container)
+                        guard !Task.isCancelled else { return }
+                        legadoContentSource = stored.normalized.legadoSource
+                        reviewContext = context?.source.supportsBookReviews == true ? context : nil
+                    }
+                }
+                .diagIf(m.sheets) { v in
+                    v.sheet(isPresented: $isMediaCatalogPresented, onDismiss: {
+                        // 等目录收起再推阅读页：iOS 15/16 在 sheet 收起途中 push 会被吞掉。
+                        guard let chapter = pendingCatalogChapter else { return }
+                        pendingCatalogChapter = nil
+                        startReading(at: chapter)
+                    }) {
+                        MediaCatalogSheet(
+                            title: viewModel.detail?.displayTitle ?? viewModel.item.bookName,
+                            fanjianMode: effectiveFanjianMode,
+                            currentChapterURL: viewModel.currentProgress?.chapterURL,
+                            currentChapterTitle: viewModel.currentProgress?.chapterTitle,
+                            load: { await viewModel.loadMediaCatalog() },
+                            onSelect: { chapter in
+                                pendingCatalogChapter = chapter
+                                isMediaCatalogPresented = false
+                            }
+                        )
+                    }
+                }
+                .diagIf(m.sheets) { v in
+                    v.sheet(isPresented: $isReviewSheetPresented) {
+                        if let reviewContext {
+                            XBSBookReviewSheet(
+                                context: reviewContext,
+                                detailURL: viewModel.detail?.url ?? viewModel.item.detailUrl,
+                                book: [
+                                    "bookName": viewModel.detail?.bookName ?? viewModel.item.bookName,
+                                    "author": viewModel.detail?.author ?? viewModel.item.author ?? "",
+                                    "coverUrl": viewModel.detail?.cover ?? viewModel.item.cover ?? "",
+                                    "intro": viewModel.detail?.desc ?? viewModel.item.desc ?? ""
+                                ],
+                                title: viewModel.detail?.displayTitle ?? viewModel.item.bookName
+                            )
+                        }
+                    }
+                }
+                .diagIf(m.sheets) { v in
+                    #if canImport(UIKit)
+                    v.sheet(isPresented: $showsCoverPicker) {
+                        if let detail = viewModel.detail, viewModel.isInBookshelf {
+                            SourceCoverPickerSheet(
+                                initialTitle: detail.displayTitle,
+                                author: detail.author,
+                                currentSourceID: detail.sourceID,
+                                currentCoverURL: detail.cover,
+                                preferredSourceType: viewModel.currentSourceType,
+                                useCase: container.searchBookCoversUseCase
+                            ) { data in
+                                try await viewModel.updateCustomCover(data)
+                                bookshelfNotice = String(localized: "已更新书籍封面")
+                            }
+                        }
+                    }
+                    #else
+                    v
+                    #endif
+                }
+        }
     }
 
     @MainActor
@@ -171,8 +258,10 @@ struct BookDetailView: View {
             "\(BookCoverAnchorRegistry.shared.isCoverHidden(detailCoverAnchorID))"
         )
         let variant = DetailRenderVariant.index
-        let _ = DetailBodyTrace.once("variant.\(variant)", "\(variant)")
-        return Group {
+        let m = diagMask
+        let _ = DetailBodyTrace.once("variant.\(variant)", diagMaskDesc(m))
+        let _ = DetailBodyTrace.noteStateDelta(diagStateSignature)
+        let core = Group {
         if autoPresentSourceSwitch {
             sourceSwitchPage
         } else if appearance.usesInkLayout {
@@ -238,31 +327,31 @@ struct BookDetailView: View {
         }
         }
         }
-        .background(InkPaper.pageCanvas)
-        .bookDetailBottomActionBar {
+        .diagIf(m.background) { v in v.background(InkPaper.pageCanvas) }
+        .diagBottomBar(m.bottomBar) {
             if !autoPresentSourceSwitch, !appearance.usesInkLayout {
                 bottomActionBar
             }
         }
-        .task {
+        .diagIf(m.task) { v in v.task {
             guard !autoPresentSourceSwitch else { return }
             if viewModel.detail == nil {
                 await viewModel.load()
             } else {
                 await viewModel.refreshReadingProgress()
             }
-        }
+        } }
         // 不再 navigationBarBackButtonHidden：iOS 26 起没有返回键的页面收不到系统左滑返回。
         // 栏本身已由 hidesNavigationBarCompat 隐藏（iOS 26 起是全透明、不接触摸），返回键不会露出来。
         .hidesNavBarProbe(
-            variant != 2,
+            m.navBar,
             !autoPresentSourceSwitch || AppSkinLayout.active.sourceSwitchPage.isInk,
             onBodySwipeBack: autoPresentSourceSwitch ? nil : { dismiss() }
         )
-        .hidesTabBarProbe(variant != 1)
+        .hidesTabBarProbe(m.tabBar)
         .onReceive(viewModel.objectWillChange) { _ in DetailBodyTrace.noteViewModelPublish() }
         .onReceive(container.objectWillChange) { _ in DetailBodyTrace.noteContainerPublish() }
-        .alert("功能提示", isPresented: $showActionTips) {
+        .diagIf(m.alert) { v in v.alert("功能提示", isPresented: $showActionTips) {
             if actionTipAllowsAuthRetry {
                 Button("登录后重试") {
                     presentAuthLoginForDetail(reason: actionTipMessage)
@@ -282,27 +371,27 @@ struct BookDetailView: View {
             }
         } message: {
             Text(actionTipMessage)
-        }
-        .onChangeCompat(of: viewModel.errorMessage ?? "") { message in
+        } }
+        .diagIf(m.alert) { v in v.onChangeCompat(of: viewModel.errorMessage ?? "") { message in
             guard !message.isEmpty, viewModel.detail != nil else { return }
             showTip(message, allowAuthRetry: viewModel.accessFailure?.kind == .authentication)
-        }
-        .onChangeCompat(of: activeReader?.id) { id in
+        } }
+        .diagIf(m.alert) { v in v.onChangeCompat(of: activeReader?.id) { id in
             if id == nil {
                 BookOpenAnimator.shared.forgetCover(bookID: detailCoverAnchorID)
                 Task { await viewModel.refreshReadingProgress() }
             }
-        }
-        .onReceive(NotificationCenter.default.publisher(for: .bookshelfDidChange)) { notification in
+        } }
+        .diagIf(m.onReceive) { v in v.onReceive(NotificationCenter.default.publisher(for: .bookshelfDidChange)) { notification in
             guard notification.object as? String == viewModel.bookID else { return }
             Task { await viewModel.refreshReadingProgress() }
-        }
+        } }
         // 有声书播放器在根视图全屏呈现：收起后刷新「收听至」。
-        .onReceive(AudioBookSessionStore.shared.$isFullPlayerPresented.removeDuplicates().dropFirst()) { presented in
+        .diagIf(m.onReceive) { v in v.onReceive(AudioBookSessionStore.shared.$isFullPlayerPresented.removeDuplicates().dropFirst()) { presented in
             guard !presented, viewModel.supportsAudioPlayer else { return }
             Task { await viewModel.refreshReadingProgress() }
-        }
-        .onChangeCompat(of: viewModel.lastCompletedSwitch) { prepared in
+        } }
+        .diagIf(m.alert) { v in v.onChangeCompat(of: viewModel.lastCompletedSwitch) { prepared in
             // 漫画换源闭环：新源提交成功后，用新 context 重建漫画 session。
             // Bootstrap 侧按 bookID 变化丢弃旧 VM/autosave 并按 ComicProgressMigration
             // 恢复 mappedChapter 位置；旧 session 已在换源入口冻结，不会写回旧书。
@@ -312,49 +401,58 @@ struct BookDetailView: View {
                 return
             }
             activeReader = .comic(ComicReaderBootstrapView.switchedContext(from: prepared))
-        }
-        .compatibleNavigationDestination(item: $activeReader) { presentation in
-            switch presentation {
-            case .text(let vm):
-                ReaderView(viewModel: vm)
-                    .environment(\.bookCloseAction, BookCloseAction { closeTextReader() })
-                    .environment(\.bookInteractiveCloseAction, BookInteractiveCloseAction(
-                        canBegin: { BookOpenAnimator.shared.canBeginInteractiveClose(bookID: detailCoverAnchorID) },
-                        begin: { BookOpenAnimator.shared.beginInteractiveClose(bookID: detailCoverAnchorID, onFinish: {
-                            BookOpenAnimator.shared.forgetCover(bookID: detailCoverAnchorID)
-                        }) },
-                        update: { BookOpenAnimator.shared.updateInteractiveClose(progress: $0) },
-                        finish: { BookOpenAnimator.shared.finishInteractiveClose() },
-                        commit: {
-                            BookOpenAnimator.shared.commitInteractiveClose {
-                                var transaction = Transaction()
-                                transaction.disablesAnimations = true
-                                withTransaction(transaction) { activeReader = nil }
+        } }
+        return Group {
+            if m.navDest {
+                core
+                    .compatibleNavigationDestination(item: $activeReader) { presentation in
+                        switch presentation {
+                        case .text(let vm):
+                            ReaderView(viewModel: vm)
+                                .environment(\.bookCloseAction, BookCloseAction { closeTextReader() })
+                                .environment(\.bookInteractiveCloseAction, BookInteractiveCloseAction(
+                                    canBegin: { BookOpenAnimator.shared.canBeginInteractiveClose(bookID: detailCoverAnchorID) },
+                                    begin: { BookOpenAnimator.shared.beginInteractiveClose(bookID: detailCoverAnchorID, onFinish: {
+                                        BookOpenAnimator.shared.forgetCover(bookID: detailCoverAnchorID)
+                                    }) },
+                                    update: { BookOpenAnimator.shared.updateInteractiveClose(progress: $0) },
+                                    finish: { BookOpenAnimator.shared.finishInteractiveClose() },
+                                    commit: {
+                                        BookOpenAnimator.shared.commitInteractiveClose {
+                                            var transaction = Transaction()
+                                            transaction.disablesAnimations = true
+                                            withTransaction(transaction) { activeReader = nil }
+                                        }
+                                    },
+                                    cancel: { BookOpenAnimator.shared.cancelInteractiveClose() }
+                                ))
+                        case .comic(let context):
+                            ComicReaderBootstrapView(
+                                context: context,
+                                container: container,
+                                onRequestSourceSwitch: { readerSourceSwitchPresentation = SourceSwitchPresentation() },
+                                onDismiss: { activeReader = nil }
+                            )
+                            .compatibleNavigationDestination(item: $readerSourceSwitchPresentation) { _ in
+                                sourceSwitchPage
                             }
-                        },
-                        cancel: { BookOpenAnimator.shared.cancelInteractiveClose() }
-                    ))
-            case .comic(let context):
-                ComicReaderBootstrapView(
-                    context: context,
-                    container: container,
-                    onRequestSourceSwitch: { readerSourceSwitchPresentation = SourceSwitchPresentation() },
-                    onDismiss: { activeReader = nil }
-                )
-                .compatibleNavigationDestination(item: $readerSourceSwitchPresentation) { _ in
-                    sourceSwitchPage
+                        case .video(let route):
+                            VideoReaderView(route: route)
+                        case .videoPlayer(let vm):
+                            VideoPlayerView(viewModel: vm)
+                        }
+                    }
+                    .compatibleNavigationDestination(item: $sourceSwitchPresentation) { _ in
+                        sourceSwitchPage
+                    }
+                    .pageLifecycleLog("BookDetailView") {
+                        "bookID=\(viewModel.bookID) loading=\(viewModel.isLoading) hasDetail=\(viewModel.detail != nil)"
+                    }
+            } else {
+                core.pageLifecycleLog("BookDetailView") {
+                    "bookID=\(viewModel.bookID) loading=\(viewModel.isLoading) hasDetail=\(viewModel.detail != nil)"
                 }
-            case .video(let route):
-                VideoReaderView(route: route)
-            case .videoPlayer(let vm):
-                VideoPlayerView(viewModel: vm)
             }
-        }
-        .compatibleNavigationDestination(item: $sourceSwitchPresentation) { _ in
-            sourceSwitchPage
-        }
-        .pageLifecycleLog("BookDetailView") {
-            "bookID=\(viewModel.bookID) loading=\(viewModel.isLoading) hasDetail=\(viewModel.detail != nil)"
         }
     }
 
@@ -1825,17 +1923,33 @@ private enum DetailBodyTrace {
         guard onceKeys.insert(key).inserted else { return }
         logger?.log("detail.once \(key)=\(value)", category: "page")
     }
+
+    /// 状态快照比对：每次 body 求值传入一份签名，与上一份不同就打日志。
+    /// 用来在 vm/container 都不发通知时，揪出到底哪个 @State / 可观察值在持续变化。
+    private static var lastStateSig = ""
+    static func noteStateDelta(_ sig: String) {
+        guard sig != lastStateSig else { return }
+        lastStateSig = sig
+        logger?.log("detail.Δ \(sig)", category: "page")
+    }
 }
 
-/// 临时二分开关：每次进入详情页自动切到下一个「chrome 变体」，用于定位无限更新循环的来源。
-/// 0 全量（tab bar 已改 UIKit 桥接）/ 1 不隐藏 tab bar / 2 不隐藏导航栏。
+/// 临时二分开关（run #17 全包版）：每次进入详情页自动切到下一个变体，定位无限 body 重算来源。
+/// 杀进程重开就切到下一个（不重新打包），一次 IPA 跑完所有变体。
+/// 0 极简裸页（仅 Text，无任何修饰器 → 判断循环是否来自父级）
+/// 1 去掉 bookDetailBottomActionBar / 2 不隐藏导航栏与 tab bar
+/// 3 去掉 reader/sourceSwitch 的 compatibleNavigationDestination
+/// 4 去掉所有 .task（含 load 与 body 层两个 task）/ 5 去掉 onReceive（通知中心+有声书）
+/// 6 去掉 body 层的 overlay+sheets / 7 去掉 alert+onChangeCompat
+/// 8 去掉 background / 9 contentOnly（只留内容+background，剥掉其余所有修饰器）
 @MainActor
 private enum DetailRenderVariant {
     private static let storageKey = "diag.detailRenderVariant.launchCount"
     static let index: Int = {
         let next = UserDefaults.standard.integer(forKey: storageKey)
         UserDefaults.standard.set(next + 1, forKey: storageKey)
-        return next % 3
+        UserDefaults.standard.synchronize()
+        return next % 10
     }()
 }
 
@@ -1853,6 +1967,25 @@ private extension View {
     func hidesTabBarProbe(_ enabled: Bool) -> some View {
         if enabled {
             hidesTabBarOnPush()
+        } else {
+            self
+        }
+    }
+
+    @ViewBuilder
+    func diagBottomBar<Bar: View>(_ enabled: Bool, @ViewBuilder bar: @escaping () -> Bar) -> some View {
+        if enabled {
+            bookDetailBottomActionBar(bar)
+        } else {
+            self
+        }
+    }
+
+    /// 通用条件修饰器：enabled 为假时原样返回，避免为每个嫌疑修饰器都写一个 probe。
+    @ViewBuilder
+    func diagIf<T: View>(_ enabled: Bool, @ViewBuilder _ transform: (Self) -> T) -> some View {
+        if enabled {
+            transform(self)
         } else {
             self
         }
