@@ -5,6 +5,7 @@
 //  Created by Codex on 2026/3/19.
 //
 
+import Combine
 import SwiftUI
 
 struct BookDetailView: View {
@@ -165,6 +166,10 @@ struct BookDetailView: View {
             "branch",
             autoPresentSourceSwitch ? "sourceSwitch" : (appearance.usesInkLayout ? "ink" : "classic")
         )
+        let _ = DetailBodyTrace.once(
+            "coverHidden",
+            "\(BookCoverAnchorRegistry.shared.isCoverHidden(detailCoverAnchorID))"
+        )
         return Group {
         if autoPresentSourceSwitch {
             sourceSwitchPage
@@ -252,6 +257,8 @@ struct BookDetailView: View {
             onBodySwipeBack: autoPresentSourceSwitch ? nil : { dismiss() }
         )
         .hidesTabBarOnPush()
+        .onReceive(viewModel.objectWillChange) { _ in DetailBodyTrace.noteViewModelPublish() }
+        .onReceive(container.objectWillChange) { _ in DetailBodyTrace.noteContainerPublish() }
         .alert("功能提示", isPresented: $showActionTips) {
             if actionTipAllowsAuthRetry {
                 Button("登录后重试") {
@@ -1692,10 +1699,13 @@ struct BookDetailView: View {
 private extension View {
     @ViewBuilder
     func bookDetailBottomActionBar<Bar: View>(@ViewBuilder _ bar: @escaping () -> Bar) -> some View {
-        if #available(iOS 15.2, *) {
+        // iOS 16 上 safeAreaInset 与 .toolbar(.hidden, for: .tabBar) 组合会反复触发布局，
+        // 表现为 body 每秒被求值数十次、主线程永不空闲直至 watchdog 杀进程（run #13 埋点已证实）。
+        // 旧系统改用 padding + overlay 的等价实现，避免 safe area 反馈循环。
+        if #available(iOS 17.0, *) {
             safeAreaInset(edge: .bottom, content: bar)
         } else {
-            padding(.bottom, 61)
+            padding(.bottom, 84)
                 .overlay(alignment: .bottom, content: bar)
         }
     }
@@ -1760,9 +1770,14 @@ private enum DetailBodyTrace {
     private static var stageLogs = 0
     private static var markLogs = 0
     private static var onceKeys: Set<String> = []
+    private static var vmPublishes = 0
+    private static var containerPublishes = 0
     private static var logger: AppLogger?
 
     private static var now: Double { ProcessInfo.processInfo.systemUptime }
+
+    static func noteViewModelPublish() { vmPublishes += 1 }
+    static func noteContainerPublish() { containerPublishes += 1 }
 
     static func bind(_ logger: AppLogger?) {
         if self.logger !== logger { self.logger = logger }
@@ -1774,7 +1789,10 @@ private enum DetailBodyTrace {
         let t = now
         guard t - lastEvalLog >= 0.5 else { return }
         lastEvalLog = t
-        logger?.log("detail.body evals=\(evals)", category: "page")
+        logger?.log(
+            "detail.body evals=\(evals) vm=\(vmPublishes) container=\(containerPublishes)",
+            category: "page"
+        )
     }
 
     /// 关键阶段标记；只在距上一阶段超过 120ms 时记录。
