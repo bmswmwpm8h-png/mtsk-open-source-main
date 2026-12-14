@@ -165,7 +165,7 @@ struct BookDetailView: View {
             "branch",
             autoPresentSourceSwitch ? "sourceSwitch" : (appearance.usesInkLayout ? "ink" : "classic")
         )
-        Group {
+        return Group {
         if autoPresentSourceSwitch {
             sourceSwitchPage
         } else if appearance.usesInkLayout {
@@ -239,21 +239,8 @@ struct BookDetailView: View {
         }
         .task {
             guard !autoPresentSourceSwitch else { return }
-            let hasDetailAtStart = viewModel.detail != nil
-            let isLoadingAtStart = viewModel.isLoading
-            await MainActor.run {
-                DetailBodyTrace.mark("task.start detail=\(hasDetailAtStart) loading=\(isLoadingAtStart)")
-            }
             if viewModel.detail == nil {
                 await viewModel.load()
-                let hasDetailAfter = viewModel.detail != nil
-                let isLoadingAfter = viewModel.isLoading
-                let hasError = viewModel.errorMessage != nil
-                await MainActor.run {
-                    DetailBodyTrace.mark(
-                        "task.load.done detail=\(hasDetailAfter) loading=\(isLoadingAfter) err=\(hasError)"
-                    )
-                }
             } else {
                 await viewModel.refreshReadingProgress()
             }
