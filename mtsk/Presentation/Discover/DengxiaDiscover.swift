@@ -135,6 +135,8 @@ struct DengxiaDiscoverHome<Detail: View>: View {
     private var heroVerticalPadding: CGFloat { 24 }
 
     var body: some View {
+        let _ = ViewBodyTrace.bind(container.logger)
+        let _ = ViewBodyTrace.tick("discover.body")
         // Lazy：横排滚到才出现，出现才请求。
         LazyVStack(alignment: .leading, spacing: 0) {
             if !usesSpreadHeroCard || tabs.count <= 1 { sourceRow }

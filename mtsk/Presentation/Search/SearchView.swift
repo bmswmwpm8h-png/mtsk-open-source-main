@@ -46,6 +46,8 @@ struct SearchView<Detail: View>: View {
     }
 
     var body: some View {
+        let _ = ViewBodyTrace.bind(container.logger)
+        let _ = ViewBodyTrace.tick("search.body")
         VStack(spacing: 0) {
             searchBar
                 .padding(.horizontal, AppSpacing.compact)

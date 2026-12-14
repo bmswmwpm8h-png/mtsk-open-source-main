@@ -1940,6 +1940,29 @@ private enum DetailBodyTrace {
     }
 }
 
+/// 临时诊断：给任意视图的 body 求值计数（iOS 16 AttributeGraph 循环定位）。
+/// 与 DetailBodyTrace 独立，避免污染详情页计数；logger 由 RootView/SearchView 等绑一次即可全局复用。
+@MainActor
+enum ViewBodyTrace {
+    private static var logger: AppLogger?
+    private static var counts: [String: Int] = [:]
+    private static var lastLog: [String: Double] = [:]
+    private static var now: Double { ProcessInfo.processInfo.systemUptime }
+
+    static func bind(_ logger: AppLogger?) {
+        if self.logger !== logger { self.logger = logger }
+    }
+
+    /// 每次 body 求值调用一次；每 0.5s 最多打一条 "<label> evals=N"。
+    static func tick(_ label: String) {
+        counts[label] = (counts[label] ?? 0) + 1
+        let t = now
+        guard t - (lastLog[label] ?? 0) >= 0.5 else { return }
+        lastLog[label] = t
+        logger?.log("\(label) evals=\(counts[label] ?? 0)", category: "page")
+    }
+}
+
 /// 临时二分开关（run #17 全包版）：每次进入详情页自动切到下一个变体，定位无限 body 重算来源。
 /// 杀进程重开就切到下一个（不重新打包），一次 IPA 跑完所有变体。
 /// 0 极简裸页（仅 Text，无任何修饰器 → 判断循环是否来自父级）

@@ -32,7 +32,10 @@ struct CompatibleNavigationRoot<Sidebar: View, Content: View>: View {
     }
 
     var body: some View {
-        if #available(iOS 16.0, *) {
+        // iOS 16 的 NavigationStack 存在 AttributeGraph 无限布局循环（navigationDestination
+        // 挂在已 push 的子视图上、以及 .searchable+.toolbar 组合），iOS 17 已修复。
+        // iOS 16 回退到久经验证的 NavigationView，iOS 17+ 继续用 NavigationStack。
+        if #available(iOS 17.0, *) {
             if prefersSplitNavigation {
                 NavigationSplitView {
                     sidebar
@@ -420,6 +423,8 @@ struct RootView: View {
     }
 
     var body: some View {
+        let _ = ViewBodyTrace.bind(container.logger)
+        let _ = ViewBodyTrace.tick("root.body")
         ZStack(alignment: .topLeading) {
             // iPad 与 iPhone 共用香色外壳（头部 + 抽屉）：系统分栏侧栏在 iOS 26 竖屏会浮在
             // 内容和阅读器之上，功能又和抽屉重复。
