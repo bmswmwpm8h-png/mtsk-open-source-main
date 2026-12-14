@@ -1926,11 +1926,17 @@ private enum DetailBodyTrace {
 
     /// 状态快照比对：每次 body 求值传入一份签名，与上一份不同就打日志。
     /// 用来在 vm/container 都不发通知时，揪出到底哪个 @State / 可观察值在持续变化。
+    /// 传 @autoclosure：签名拼接有 14 项，循环里每秒几百次求值，不节流会自己拖慢主线程。
     private static var lastStateSig = ""
-    static func noteStateDelta(_ sig: String) {
-        guard sig != lastStateSig else { return }
-        lastStateSig = sig
-        logger?.log("detail.Δ \(sig)", category: "page")
+    private static var lastStateDeltaCheck: Double = 0
+    static func noteStateDelta(_ sig: @autoclosure () -> String) {
+        let t = now
+        guard t - lastStateDeltaCheck >= 0.2 else { return }
+        lastStateDeltaCheck = t
+        let s = sig()
+        guard s != lastStateSig else { return }
+        lastStateSig = s
+        logger?.log("detail.Δ \(s)", category: "page")
     }
 }
 
@@ -1954,40 +1960,37 @@ private enum DetailRenderVariant {
 }
 
 private extension View {
-    @ViewBuilder
-    func hidesNavBarProbe(_ enabled: Bool, _ hidden: Bool, onBodySwipeBack: (() -> Void)?) -> some View {
+    // 注意：下面 4 个诊断判断都**立刻擦成 AnyView**。
+    // 原因：详情页这串条件修饰器有十几层，若每层返回 some View，Swift 会把它推导成
+    // 十几层嵌套泛型，类型检查复杂度指数膨胀 —— 实测让 CI 的 xcodebuild archive
+    // 卡到 80 分钟以上（并发编译的 clang 也被拖死，日志停在某个 .m 文件不动）。
+    // 每层出口擦成 AnyView，链上类型固定不再累积，编译代价回到正常水平。
+    func hidesNavBarProbe(_ enabled: Bool, _ hidden: Bool, onBodySwipeBack: (() -> Void)?) -> AnyView {
         if enabled {
-            hidesNavigationBarCompat(hidden, onBodySwipeBack: onBodySwipeBack)
-        } else {
-            self
+            return AnyView(hidesNavigationBarCompat(hidden, onBodySwipeBack: onBodySwipeBack))
         }
+        return AnyView(self)
     }
 
-    @ViewBuilder
-    func hidesTabBarProbe(_ enabled: Bool) -> some View {
+    func hidesTabBarProbe(_ enabled: Bool) -> AnyView {
         if enabled {
-            hidesTabBarOnPush()
-        } else {
-            self
+            return AnyView(hidesTabBarOnPush())
         }
+        return AnyView(self)
     }
 
-    @ViewBuilder
-    func diagBottomBar<Bar: View>(_ enabled: Bool, @ViewBuilder bar: @escaping () -> Bar) -> some View {
+    func diagBottomBar<Bar: View>(_ enabled: Bool, @ViewBuilder bar: @escaping () -> Bar) -> AnyView {
         if enabled {
-            bookDetailBottomActionBar(bar)
-        } else {
-            self
+            return AnyView(bookDetailBottomActionBar(bar))
         }
+        return AnyView(self)
     }
 
     /// 通用条件修饰器：enabled 为假时原样返回，避免为每个嫌疑修饰器都写一个 probe。
-    @ViewBuilder
-    func diagIf<T: View>(_ enabled: Bool, @ViewBuilder _ transform: (Self) -> T) -> some View {
+    func diagIf<T: View>(_ enabled: Bool, @ViewBuilder _ transform: (Self) -> T) -> AnyView {
         if enabled {
-            transform(self)
-        } else {
-            self
+            return AnyView(transform(self))
         }
+        return AnyView(self)
     }
 }
