@@ -157,15 +157,24 @@ struct BookDetailView: View {
             #endif
     }
 
+    @MainActor
     private var bodyContent: some View {
+        let _ = DetailBodyTrace.bind(container.logger)
+        let _ = DetailBodyTrace.enter()
+        let _ = DetailBodyTrace.once(
+            "branch",
+            autoPresentSourceSwitch ? "sourceSwitch" : (appearance.usesInkLayout ? "ink" : "classic")
+        )
         Group {
         if autoPresentSourceSwitch {
             sourceSwitchPage
         } else if appearance.usesInkLayout {
             inkContent
         } else {
+        let _ = DetailBodyTrace.stage("classic.begin")
         VStack(spacing: 0) {
             topBar
+            let _ = DetailBodyTrace.stage("classic.topBar")
             separator
 
             if viewModel.isLoading, viewModel.detail != nil {
@@ -183,8 +192,10 @@ struct BookDetailView: View {
 
             ScrollView {
                 if let detail = viewModel.displayDetail {
+                    let _ = DetailBodyTrace.stage("classic.displayDetail")
                     VStack(alignment: .leading, spacing: 0) {
                         bookSummarySection(detail: detail)
+                        let _ = DetailBodyTrace.stage("classic.summary")
                         if viewModel.detail != nil {
                             separator
                             detailSection(title: "简介") {
@@ -206,6 +217,7 @@ struct BookDetailView: View {
                             }
                         } else {
                             initialDetailLoadingIndicator
+                            let _ = DetailBodyTrace.stage("classic.loadingIndicator")
                         }
                     }
                     .padding(.horizontal, 14)
@@ -227,8 +239,21 @@ struct BookDetailView: View {
         }
         .task {
             guard !autoPresentSourceSwitch else { return }
+            let hasDetailAtStart = viewModel.detail != nil
+            let isLoadingAtStart = viewModel.isLoading
+            await MainActor.run {
+                DetailBodyTrace.mark("task.start detail=\(hasDetailAtStart) loading=\(isLoadingAtStart)")
+            }
             if viewModel.detail == nil {
                 await viewModel.load()
+                let hasDetailAfter = viewModel.detail != nil
+                let isLoadingAfter = viewModel.isLoading
+                let hasError = viewModel.errorMessage != nil
+                await MainActor.run {
+                    DetailBodyTrace.mark(
+                        "task.load.done detail=\(hasDetailAfter) loading=\(isLoadingAfter) err=\(hasError)"
+                    )
+                }
             } else {
                 await viewModel.refreshReadingProgress()
             }
@@ -1730,5 +1755,66 @@ struct DetailSurface: ViewModifier {
                 .background(RoundedRectangle(cornerRadius: 22, style: .continuous).fill(InkPaper.surface.opacity(0.92)))
                 .overlay(RoundedRectangle(cornerRadius: 22, style: .continuous).strokeBorder(InkPaper.hairline, lineWidth: 0.6))
         }
+    }
+}
+
+// MARK: - 临时诊断埋点（iOS 16 详情页首帧卡死定位）
+
+/// 目的：区分「body 被反复求值（状态失效循环）」和「单次布局/绘制卡住」。
+/// - `detail.body evals=N` 每 0.5s 最多一条，N 增长快 → 更新循环。
+/// - `detail.stage <名字> +Xms` 只在某阶段耗时 >120ms 时记录，能看出卡在哪个子视图。
+/// 日志量上限硬编码，避免埋点本身拖慢主线程。
+@MainActor
+private enum DetailBodyTrace {
+    private static var evals = 0
+    private static var lastEvalLog: Double = 0
+    private static var lastStage: Double = 0
+    private static var lastStageName = "-"
+    private static var stageLogs = 0
+    private static var markLogs = 0
+    private static var onceKeys: Set<String> = []
+    private static var logger: AppLogger?
+
+    private static var now: Double { ProcessInfo.processInfo.systemUptime }
+
+    static func bind(_ logger: AppLogger?) {
+        if self.logger !== logger { self.logger = logger }
+    }
+
+    /// 每次 body 求值调用一次。
+    static func enter() {
+        evals += 1
+        let t = now
+        guard t - lastEvalLog >= 0.5 else { return }
+        lastEvalLog = t
+        logger?.log("detail.body evals=\(evals)", category: "page")
+    }
+
+    /// 关键阶段标记；只在距上一阶段超过 120ms 时记录。
+    static func stage(_ name: String) {
+        let t = now
+        let gap = t - lastStage
+        let previous = lastStageName
+        lastStage = t
+        lastStageName = name
+        guard gap > 0.12, stageLogs < 60 else { return }
+        stageLogs += 1
+        logger?.log(
+            String(format: "detail.stage %@ gap=%.0fms after=%@ evals=%d", name, gap * 1000, previous, evals),
+            category: "page"
+        )
+    }
+
+    /// 无条件事件（上限 30 条）。
+    static func mark(_ message: String) {
+        guard markLogs < 30 else { return }
+        markLogs += 1
+        logger?.log("detail.mark \(message)", category: "page")
+    }
+
+    /// 首次出现的键值（如实际渲染分支）。
+    static func once(_ key: String, _ value: String) {
+        guard onceKeys.insert(key).inserted else { return }
+        logger?.log("detail.once \(key)=\(value)", category: "page")
     }
 }
