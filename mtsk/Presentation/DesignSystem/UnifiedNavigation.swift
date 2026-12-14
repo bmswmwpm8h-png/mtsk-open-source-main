@@ -281,7 +281,7 @@ extension View {
     /// 隐藏导航栏 (兼容多版本)
     @ViewBuilder
     func hidesNavigationBarCompat(_ hidden: Bool) -> some View {
-        if #available(iOS 16.0, *) {
+        if #available(iOS 17.0, *) {
             self.toolbar(hidden ? .hidden : .visible, for: .navigationBar)
         } else {
             self.navigationBarHidden(hidden)

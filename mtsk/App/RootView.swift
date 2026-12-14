@@ -2779,7 +2779,7 @@ extension View {
         item: Binding<Item?>,
         @ViewBuilder destination: @escaping (Item) -> Destination
     ) -> some View {
-        if #available(iOS 16.0, *) {
+        if #available(iOS 17.0, *) {
             self.navigationDestination(
                 isPresented: Binding(
                     get: { item.wrappedValue != nil },
@@ -2865,7 +2865,7 @@ extension View {
                                           interactiveClose: interactiveClose, keepsInvisibleBar: true,
                                           onBodySwipeBack: onBodySwipeBack)
                 }
-        } else if #available(iOS 16.0, *) {
+        } else if #available(iOS 17.0, *) {
             toolbar(hidden ? .hidden : .visible, for: .navigationBar)
                 .background {
                     navigationBackGesture(isEnabled: allowsBackGesture, onInterceptedBack: onInterceptedBack,
