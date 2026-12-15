@@ -18,7 +18,6 @@ struct ReadingHistoryView: View {
     @State private var hasAppearedOnce = false
 
     var body: some View {
-        let _ = ViewBodyTrace.tick("readingHistory.body")
         Group {
             if viewModel.isLoading && viewModel.items.isEmpty {
                 VStack(spacing: AppSpacing.compact) {

@@ -358,10 +358,8 @@ final class BookDetailViewModel: ObservableObject {
         isLoading = true
         errorMessage = nil
         accessFailure = nil
-        appLogger?.log("detail.load.start detail=\(detail != nil) hasDesc=\(item.desc?.isEmpty == false)", category: "page")
         defer {
             isLoading = false
-            appLogger?.log("detail.load.end detail=\(detail != nil) err=\(errorMessage != nil)", category: "page")
         }
 
         do {

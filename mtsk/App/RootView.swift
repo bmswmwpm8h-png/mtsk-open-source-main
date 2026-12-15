@@ -423,8 +423,6 @@ struct RootView: View {
     }
 
     var body: some View {
-        let _ = ViewBodyTrace.bind(container.logger)
-        let _ = ViewBodyTrace.tick("root.body")
         ZStack(alignment: .topLeading) {
             // iPad 与 iPhone 共用香色外壳（头部 + 抽屉）：系统分栏侧栏在 iOS 26 竖屏会浮在
             // 内容和阅读器之上，功能又和抽屉重复。
