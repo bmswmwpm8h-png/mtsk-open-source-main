@@ -77,6 +77,8 @@ struct DecodedCoverImageView<Placeholder: View>: View {
     let cornerRadius: CGFloat
     /// 铺开的封面不画书脊（夜阑详情页的封面是整幅铺满的，不是立在纸上的一本书）。
     var showsSpine: Bool = true
+    /// 填满裁切（默认）还是完整显示。详情页点开看大图时用 `.fit`，整幅封面不裁。
+    var contentMode: ContentMode = .fill
     let placeholder: () -> Placeholder
 
     @EnvironmentObject private var container: DependencyContainer
@@ -96,6 +98,7 @@ struct DecodedCoverImageView<Placeholder: View>: View {
         height: CGFloat,
         cornerRadius: CGFloat,
         showsSpine: Bool = true,
+        contentMode: ContentMode = .fill,
         @ViewBuilder placeholder: @escaping () -> Placeholder
     ) {
         self.sourceID = sourceID
@@ -105,6 +108,7 @@ struct DecodedCoverImageView<Placeholder: View>: View {
         self.height = height
         self.cornerRadius = cornerRadius
         self.showsSpine = showsSpine
+        self.contentMode = contentMode
         self.placeholder = placeholder
         // 从阅读器返回时详情页/发现页的视图会重建，@State 清空，首帧先画占位再异步取图，
         // 看起来像「刷新」了一下。这个封面位最近显示过的图首帧直接用，后台照常再取一次。
@@ -139,7 +143,7 @@ struct DecodedCoverImageView<Placeholder: View>: View {
                 } else {
                     Image(uiImage: loadedImage)
                         .resizable()
-                        .scaledToFill()
+                        .aspectRatio(contentMode: contentMode)
                 }
             } else {
                 placeholder()
@@ -265,6 +269,7 @@ struct DecodedCoverImageView<Placeholder: View>: View {
     let height: CGFloat
     let cornerRadius: CGFloat
     var showsSpine: Bool = true
+    var contentMode: ContentMode = .fill
     let placeholder: () -> Placeholder
 
     var body: some View {

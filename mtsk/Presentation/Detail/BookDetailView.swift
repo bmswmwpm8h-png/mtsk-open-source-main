@@ -61,6 +61,8 @@ struct BookDetailView: View {
     @State private var isOpeningSourceReviews = false
     @State private var isReviewSheetPresented = false
     @State private var showsCoverPicker = false
+    /// 点封面放大看完整原图（详情页的封面位都做了裁切）。
+    @State private var showsCoverViewer = false
     private let autoPresentSourceSwitch: Bool
     /// 书架上的阅读器请求换源时推入本页：换源成功后交回结果，由书架原地换掉下面那个阅读器，
     /// 而不是在本页上再推一个新阅读器（那样返回会回到换源前的旧阅读器）。
@@ -91,6 +93,7 @@ struct BookDetailView: View {
                         .allowsHitTesting(false)
                 }
             }
+            .overlay { coverViewerOverlay }
             .task(id: bookshelfNotice) {
                 guard bookshelfNotice != nil else { return }
                 try? await Task.sleep(nanoseconds: 2_000_000_000)
@@ -156,6 +159,83 @@ struct BookDetailView: View {
                 }
             }
             #endif
+    }
+
+    // MARK: - 封面大图
+
+    /// 详情页的封面位都按版式裁切（铺满 + clipped），大图封面会被切掉一截。
+    /// 点封面叠一层黑底浮层显示整幅原图，再点一下返回。
+    /// 用 overlay 而不是 `fullScreenCover`：iOS 16 上新开 presentation 容易牵连导航，浮层最稳。
+    @ViewBuilder
+    private var coverViewerOverlay: some View {
+        if showsCoverViewer, let detail = viewModel.displayDetail {
+            GeometryReader { proxy in
+                ZStack {
+                    Color.black
+                    DecodedCoverImageView(
+                        sourceID: detail.sourceID,
+                        coverURL: detail.cover,
+                        localPath: viewModel.customCoverLocalPath,
+                        width: proxy.size.width,
+                        height: proxy.size.height,
+                        cornerRadius: 0,
+                        showsSpine: false,
+                        contentMode: .fit
+                    ) {
+                        ProgressView()
+                            .tint(.white)
+                    }
+                    VStack {
+                        HStack {
+                            Spacer()
+                            Button { setCoverViewer(false) } label: {
+                                Image(systemName: "xmark")
+                                    .font(.system(size: 14, weight: .semibold))
+                                    .foregroundStyle(.white)
+                                    .frame(width: 34, height: 34)
+                                    .background(Circle().fill(Color.white.opacity(0.16)))
+                            }
+                            .buttonStyle(.plain)
+                            .padding(.horizontal, 16)
+                            .padding(.top, 8)
+                            .accessibilityLabel("关闭封面大图")
+                            .accessibilityIdentifier("detail.coverViewer.close")
+                        }
+                        Spacer()
+                        if viewModel.isInBookshelf {
+                            Button {
+                                setCoverViewer(false)
+                                showsCoverPicker = true
+                            } label: {
+                                Text("更换封面")
+                                    .appFont(size: 14, weight: .semibold)
+                                    .foregroundStyle(.white)
+                                    .padding(.horizontal, 18)
+                                    .frame(height: 38)
+                                    .background(Capsule().fill(Color.white.opacity(0.16)))
+                            }
+                            .buttonStyle(.plain)
+                            .padding(.bottom, 24)
+                            .accessibilityIdentifier("detail.coverViewer.changeCover")
+                        }
+                    }
+                }
+                .contentShape(Rectangle())
+                .onTapGesture { setCoverViewer(false) }
+            }
+            .ignoresSafeArea()
+            .transition(.opacity)
+            .zIndex(1)
+            .accessibilityAddTraits(.isModal)
+        }
+    }
+
+    private func setCoverViewer(_ visible: Bool) {
+        if reduceMotion {
+            showsCoverViewer = visible
+        } else {
+            withAnimation(.easeOut(duration: 0.2)) { showsCoverViewer = visible }
+        }
     }
 
     @MainActor
@@ -489,23 +569,15 @@ struct BookDetailView: View {
         }
         .frame(width: width, height: yelanSpreadHeroHeight, alignment: .top)
         .clipped()
-        .accessibilityHidden(true)
 
-        return Group {
-            if viewModel.isInBookshelf {
-                Button {
-                    showsCoverPicker = true
-                } label: {
-                    image.contentShape(Rectangle())
-                }
-                .buttonStyle(.plain)
-                .accessibilityLabel("更换封面")
-                .accessibilityIdentifier("detail.changeCover.button")
-            } else {
-                image
-            }
-        }
-        .bookCoverAnchor(detailCoverAnchorID)
+        return image
+            .contentShape(Rectangle())
+            .onTapGesture { setCoverViewer(true) }
+            .accessibilityElement()
+            .accessibilityAddTraits(.isButton)
+            .accessibilityLabel("查看封面大图")
+            .accessibilityIdentifier("detail.coverViewer.open")
+            .bookCoverAnchor(detailCoverAnchorID)
     }
 
     /// 书名区压暗强度：日间封面偏亮，要多补一点；夜间已经有暗色雾。
@@ -689,7 +761,7 @@ struct BookDetailView: View {
                 .modifier(DengxiaLiftedShadow())
                 .bookCoverAnchor(detailCoverAnchorID)
                 .contentShape(Rectangle())
-                .onTapGesture { if viewModel.isInBookshelf { showsCoverPicker = true } }
+                .onTapGesture { setCoverViewer(true) }
             .padding(.top, 70)
             Text(detail.displayTitle)
                 .kerning(2)
@@ -791,7 +863,7 @@ struct BookDetailView: View {
             .bookCoverAnchor(detailCoverAnchorID)
             .shadow(color: .black.opacity(appearance.heroCoverShadowOpacity), radius: appearance.heroCoverShadowRadius, x: 0, y: appearance.heroCoverShadowY)
             .contentShape(Rectangle())
-            .onTapGesture { if viewModel.isInBookshelf { showsCoverPicker = true } }
+            .onTapGesture { setCoverViewer(true) }
 
             VStack(alignment: .leading, spacing: 8) {
                 Text(detail.displayTitle)
@@ -1096,7 +1168,7 @@ struct BookDetailView: View {
             )
             .bookCoverAnchor(detailCoverAnchorID)
             .contentShape(Rectangle())
-            .onTapGesture { if viewModel.isInBookshelf { showsCoverPicker = true } }
+            .onTapGesture { setCoverViewer(true) }
             VStack(alignment: .leading, spacing: 6) {
                 Text(detail.displayTitle)
                     .appFont(size: 18, weight: .semibold)
